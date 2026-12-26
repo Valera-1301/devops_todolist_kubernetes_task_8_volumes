@@ -1,57 +1,56 @@
-## Validate ConfigMap is Mounted as Files (and Order)
+## Validate the Application is Running
 
-First, list the expected files defined in the ConfigMap. For example, if the ConfigMap contains:
-
-```yaml
-data:
-  PYTHONUNBUFFERED: "1"
-  APP_ENV: "production"
-  LOG_LEVEL: "INFO"
-```
-
-then the mounted directory must contain exactly those files:
+Check the Deployment and Pods:
 
 ```bash
-kubectl exec -n mateapp <pod-name> -- ls -1 /app/configs
+kubectl get deployment -n mateapp todoapp
+kubectl get pods -n mateapp -l app=todolist
 ```
 
-Expected file list (order-independent):
+Expected: Deployment `todoapp` is `Available`, and the pods are `Running` with `READY 1/1`.
 
-```text
-APP_ENV
-LOG_LEVEL
-PYTHONUNBUFFERED
-```
-
-Do **not** rely on the raw `ls` order. To verify the required order explicitly, compare the sorted output with the expected sorted list:
+Verify the app responds through the Service/port-forward:
 
 ```bash
-kubectl exec -n mateapp <pod-name> -- sh -c 'ls -1 /app/configs | sort'
+kubectl port-forward -n mateapp deployment/todoapp 8080:8000
 ```
 
-Expected output:
-
-```text
-APP_ENV
-LOG_LEVEL
-PYTHONUNBUFFERED
-```
-
-Then verify each file’s content individually:
+In another terminal:
 
 ```bash
-kubectl exec -n mateapp <pod-name> -- cat /app/configs/PYTHONUNBUFFERED
-kubectl exec -n mateapp <pod-name> -- cat /app/configs/APP_ENV
-kubectl exec -n mateapp <pod-name> -- cat /app/configs/LOG_LEVEL
+curl -i http://localhost:8080/api/readiness/
 ```
 
-Expected values:
+Expected: HTTP `200 OK` with a readiness response (e.g. `{"status": "ready"}`).
 
-```text
-1
-production
-INFO
+You can also check the liveness endpoint:
+
+```bash
+curl -i http://localhost:8080/api/liveness/
 ```
 
-If your ConfigMap contains a different set of keys, replace the file names above with those keys and verify that **every key** appears as a file in `/app/configs` and that the sorted file list matches the sorted list of ConfigMap keys.
-go
+Expected: HTTP `200 OK`.
+
+## Validate Secret is Mounted as a File
+
+List the mounted Secret files:
+
+```bash
+kubectl exec -n mateapp <pod-name> -- ls -la /app/secrets
+```
+
+Expected: the file `SECRET_KEY` is present in `/app/secrets`.
+
+Check the file content matches the Secret value:
+
+```bash
+kubectl exec -n mateapp <pod-name> -- cat /app/secrets/SECRET_KEY
+```
+
+Compare it with the value in the Secret:
+
+```bash
+kubectl get secret -n mateapp todoapp-secret -o jsonpath='{.data.SECRET_KEY}' | base64 -d
+```
+
+Expected: the content of `/app/secrets/SECRET_KEY` inside the pod equals the decoded value from the Secret.
