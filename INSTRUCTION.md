@@ -1,68 +1,57 @@
-# ToDo App with PersistentVolume, ConfigMap and Secret
+## Validate ConfigMap is Mounted as Files (and Order)
 
-## Prerequisites
-- Kubernetes cluster (Kind, minikube, Docker Desktop, etc.)
-- `kubectl` configured
+First, list the expected files defined in the ConfigMap. For example, if the ConfigMap contains:
 
-## Deploy All Resources
-
-```bash
-chmod +x bootstrap.sh
-./bootstrap.sh
+```yaml
+data:
+  PYTHONUNBUFFERED: "1"
+  APP_ENV: "production"
+  LOG_LEVEL: "INFO"
 ```
 
-Or apply manually:
+then the mounted directory must contain exactly those files:
 
 ```bash
-kubectl apply -f .infrastructure/namespace.yml
-kubectl apply -f .infrastructure/configMap.yml
-kubectl apply -f .infrastructure/secret.yml
-kubectl apply -f .infrastructure/pv.yml
-kubectl apply -f .infrastructure/pvc.yml
-kubectl apply -f .infrastructure/deployment.yml
+kubectl exec -n mateapp <pod-name> -- ls -1 /app/configs
 ```
 
-## Validate the Application is Running
+Expected file list (order-independent):
 
-```bash
-kubectl get pods -n mateapp -l app=todolist
-kubectl get deployment -n mateapp todoapp
-kubectl get pv
-kubectl get pvc -n mateapp
+```text
+APP_ENV
+LOG_LEVEL
+PYTHONUNBUFFERED
 ```
 
-Expected: pods are `Running`, PVC is `Bound`, PV is `Bound`.
-
-Port-forward to access the app locally:
+Do **not** rely on the raw `ls` order. To verify the required order explicitly, compare the sorted output with the expected sorted list:
 
 ```bash
-kubectl port-forward -n mateapp deployment/todoapp 8080:8000
+kubectl exec -n mateapp <pod-name> -- sh -c 'ls -1 /app/configs | sort'
 ```
 
-Open [http://localhost:8080](http://localhost:8080).
+Expected output:
 
-## Validate ConfigMap is Mounted as Files
+```text
+APP_ENV
+LOG_LEVEL
+PYTHONUNBUFFERED
+```
+
+Then verify each file’s content individually:
 
 ```bash
-kubectl exec -n mateapp <pod-name> -- ls -la /app/configs
 kubectl exec -n mateapp <pod-name> -- cat /app/configs/PYTHONUNBUFFERED
+kubectl exec -n mateapp <pod-name> -- cat /app/configs/APP_ENV
+kubectl exec -n mateapp <pod-name> -- cat /app/configs/LOG_LEVEL
 ```
 
-Expected: the file `PYTHONUNBUFFERED` exists in `/app/configs` and contains `1`.
+Expected values:
 
-## Validate Secret is Mounted as a File
-
-```bash
-kubectl exec -n mateapp <pod-name> -- ls -la /app/secrets
-kubectl exec -n mateapp <pod-name> -- cat /app/secrets/SECRET_KEY
+```text
+1
+production
+INFO
 ```
 
-Expected: the file `SECRET_KEY` exists in `/app/secrets` and contains the secret value.
-
-## Validate PersistentVolume Mount
-
-```bash
-kubectl exec -n mateapp <pod-name> -- ls -la /app/data
-```
-
-Expected: `/app/data` is mounted and writable (PVC bound to PV).
+If your ConfigMap contains a different set of keys, replace the file names above with those keys and verify that **every key** appears as a file in `/app/configs` and that the sorted file list matches the sorted list of ConfigMap keys.
+go
